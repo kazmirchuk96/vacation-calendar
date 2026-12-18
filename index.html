@@ -199,6 +199,14 @@ async function api(method, payload) {
   const r = await fetch(url, opts);
   return r.json();
 }
+// пояснення, які людина побачила в календарі, – у «Журнал» бота (щоб бачити, де застрягають); кожне – раз
+const LOGGED = new Set();
+function clientLog(text) {
+  text = String(text || "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim().slice(0, 400);
+  if (IS_DEMO || !inTg || !API || !tg.initData || !text || LOGGED.has(text)) return;
+  LOGGED.add(text);
+  api("POST", { action: "log", initData: tg.initData, text }).catch(() => {});
+}
 
 async function boot() {
   if (!inTg || !API) {                      // поза Telegram – демо
@@ -286,6 +294,7 @@ function renderLoading() {
   hideButton();
 }
 function renderFatal(title, how, retry) {
+  clientLog(title + " " + (how || ""));
   $app.innerHTML = `<div class="card done"><div class="big">😕</div><h3>${title}</h3><p style="color:var(--hint)">${how || ""}</p>
     ${retry ? `<button class="retry" onclick="boot()">Спробувати ще раз</button>` : ""}</div>`;
   hideButton();
@@ -400,6 +409,7 @@ const $btn = document.getElementById("btn");
 const $toast = document.getElementById("toast");
 let toastTimer;
 function toast(text) {
+  clientLog(text);
   $toast.textContent = text; $toast.classList.add("show");
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $toast.classList.remove("show"), 3500);
   if (inTg) tg.HapticFeedback.notificationOccurred("warning");
@@ -650,6 +660,7 @@ function onMain() {
     // кнопка ніколи не «мовчить»: показуємо, що саме не так
     if (!S.start) { toast("Натисніть на перший день відсутності в календарі."); return; }
     const e = document.getElementById("err");
+    if (e) clientLog(e.innerText);
     if (e) { e.scrollIntoView({ behavior: "smooth", block: "center" }); e.classList.remove("shake"); void e.offsetWidth; e.classList.add("shake"); }
     return;
   }
