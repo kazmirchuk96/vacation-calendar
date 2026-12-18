@@ -464,7 +464,6 @@ function render() {
             else if (D.limits.vacation < fullV) notes.push(`Цього робочого року у вас <b>${unitDaysW(D.limits.vacation, "calendar")}</b> відпустки замість ${fullV}: минулого року було використано на ${unitDaysW(Math.round((fullV - D.limits.vacation) * 100) / 100, "calendar")} більше за ліміт, і ці дні враховано зараз.`);
             else if (D.limits.vacation > fullV) notes.push(`Цього робочого року у вас <b>${unitDaysW(D.limits.vacation, "calendar")}</b> відпустки замість ${fullV} — за індивідуальною домовленістю.`);
           }
-          const carry = isOld && ln.vacation < newV ? li(`У перший рік нової системи у вас буде <b>${workW(ln.vacation)}</b> відпустки замість ${newV}: цього року використано більше за ліміт, у перерахунку на робочі дні (5 робочих із 7 днів тижня) — ${newV - ln.vacation}.`) : "";
           const general = `<p class="rules-h"><b>Загальне:</b></p><ul>
             ${li("Вихідний (day-off) береться з днів відпустки.")}
             ${li(`Невикористані дні на наступний робочий рік не переносяться. ${D.year.hired ? `Ваш робочий рік рахується від дати прийняття (${dots(D.year.hired)}).` : "Ваш робочий рік збігається з календарним."}`)}
@@ -478,7 +477,7 @@ function render() {
             ${li(`Відпустка: <b>${unitDaysW(fullV, "calendar")}</b> на рік, лікарняні: <b>${unitDaysW(fullS, "calendar")}</b>. Субота й неділя рахуються.`)}
             ${li("Якщо між двома вашими відпустками чи вихідними (day-off) лише субота й неділя, вони теж списуються як відпустка.")}
             ${notes.map(li).join("")}</ul>
-            <p class="rules-h"><b>📌 З ${humanY(D.newFrom)} — нова система:</b></p><ul>${newLines(true)}${carry}</ul>${general}`
+            <p class="rules-h"><b>📌 З ${humanY(D.newFrom)} — нова система:</b></p><ul>${newLines(true)}</ul>${general}`
             : `<ul>${newLines(false)}${notes.map(li).join("")}</ul>${general}`;
         })()}
       </details>
