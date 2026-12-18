@@ -72,6 +72,7 @@
   .d.rs.re::before { display: none; }
   .d.rs span, .d.re span { background: var(--accent); color: var(--accent-text); font-weight: 600; }
   .d.out { opacity: .25; pointer-events: none; }
+  .d.hol { color: var(--err); }
   .d.bridge span { background: var(--warn-soft); color: var(--warn); font-weight: 600; }
   .retry { margin-top: 12px; border: 0; border-radius: 12px; padding: 12px 20px; font: 600 15px/1.2 inherit; font-family: inherit;
            background: var(--accent); color: var(--accent-text); cursor: pointer; }
@@ -176,7 +177,7 @@ const DEMO = {
 };
 
 const TYPES = {
-  vacation: { ico: "🌴", title: "Відпустка/вихідний", gen: "відпустки" },
+  vacation: { ico: "🌴", title: "Відпустка/day-off", gen: "відпустки" },
   sick: { ico: "🤒", title: "Лікарняний", gen: "лікарняних" },
 };
 const MONTHS = ["Січень","Лютий","Березень","Квітень","Травень","Червень","Липень","Серпень","Вересень","Жовтень","Листопад","Грудень"];
@@ -297,13 +298,16 @@ function busyOn(day) {
   return D.busy.find(b => day >= b.from && day <= b.to);
 }
 function busyLabel(b) {
-  const what = b.type === "sick" ? "лікарняний" : "відпустка/вихідний";
+  const what = b.type === "sick" ? "лікарняний" : "відпустка/day-off";
   const st = b.status === "pending" ? "чекає на погодження" : "вже погоджено";
   return `${fmtRange(b.from, b.to)}: ${what} (${st})`;
 }
 
 /* ---------- одиниці: календарні (старі правила) або робочі дні (з 2027), як vtCountDays_ у боті ---------- */
 const isWeekend = d => { const w = new Date(toUTC(d)).getUTCDay(); return w === 0 || w === 6; };
+// свята, що не списуються в жодній системі (як VT_HOLIDAYS у боті): 1 січня
+const isHoliday = d => ((D && D.holidays) || ["01-01"]).includes(d.slice(5));
+const isOff = d => isWeekend(d) || isHoliday(d);
 const workW = n => `${n} ${plural(n, "робочий день", "робочі дні", "робочих днів")}`;
 // одиниці — для обраного типу: відпустка (нова система — пн–пт) і лікарняні (як було) рахуються окремо
 const unitsOf = () => (S.type === "sick" && D.units && D.units.sick) ? D.units.sick : (D.units || {});
@@ -312,8 +316,7 @@ const unitNext = () => unitsOf().next || "calendar";
 const limitsNext = () => D.limitsNext || D.limits || { vacation: 30, sick: 7 };
 function countDays(a, b, unit) {
   if (b < a) return 0;
-  if (unit !== "work") return diffDays(a, b) + 1;
-  let n = 0; for (let d = a; d <= b; d = addDays(d, 1)) if (!isWeekend(d)) n++;
+  let n = 0; for (let d = a; d <= b; d = addDays(d, 1)) if (unit === "work" ? !isOff(d) : !isHoliday(d)) n++;
   return n;
 }
 
@@ -324,12 +327,12 @@ function bridge(type, from, to) {
   const vac = D.busy.filter(b => b.type === "vacation");
   const endsAt = d => vac.some(b => b.to === d), startsAt = d => vac.some(b => b.from === d);
   let d = addDays(from, -1); const back = [];
-  while (!endsAt(d) && isWeekend(d)) { back.push(d); d = addDays(d, -1); }
+  while (!endsAt(d) && isOff(d)) { back.push(d); d = addDays(d, -1); }
   if (back.length && endsAt(d)) { from = back[back.length - 1]; added.push(...back.slice().reverse()); }
   d = addDays(to, 1); const fwd = [];
-  while (!startsAt(d) && isWeekend(d)) { fwd.push(d); d = addDays(d, 1); }
+  while (!startsAt(d) && isOff(d)) { fwd.push(d); d = addDays(d, 1); }
   if (fwd.length && startsAt(d)) { to = fwd[fwd.length - 1]; added.push(...fwd); }
-  return { from, to, added };
+  return { from, to, added: added.filter(x => !isHoliday(x)) };
 }
 
 /* ---------- перевірка вибору: повертає {ok, level, title, how} ---------- */
@@ -362,25 +365,28 @@ function evaluate() {
   const base = { total, from, to: end, added: br.added };
   if (total === 0) {
     return { ...base, total: diffDays(from, end) + 1, ok: false, level: "warn",
-      title: "Обрано лише суботу й неділю — вони не списуються.", how: "На вихідні запит подавати не потрібно. Оберіть будні дні." };
+      title: "Обрано лише вихідні дні (субота, неділя, 1 січня) — вони не списуються.", how: "На вихідні запит подавати не потрібно. Оберіть будні дні." };
   }
   const leftCur = bal.current - inCur;
   const leftNext = bal.next - inNext;
 
+  const uC = n => unitDaysW(Math.round(n * 100) / 100, unitCur()), uN = n => unitDaysW(Math.round(n * 100) / 100, unitNext());
+  // лікарняні закінчились — можна взяти дні відпустки (рішення 2026-12-18)
+  const sickTip = S.type === "sick" ? ` Якщо лікарняних не вистачає, можна взяти дні відпустки: оберіть «${TYPES.vacation.title}» угорі.` : "";
   if (inCur > 0 && leftCur < 0) {
     const avail = Math.max(0, bal.current);
     return { ...base, ok: false, level: "err", inCur, inNext,
       title: avail === 0
         ? `${D.byLead ? "У співробітника" : "У вас"} не залишилось днів ${t.gen} до ${humanY(addDays(D.year.end, -1))}.`
-        : `Не вистачає днів ${t.gen}: доступно ${daysW(avail)}, а обрано ${daysW(inCur)}.`,
-      how: avail === 0
+        : `Не вистачає днів ${t.gen}: доступно ${uC(avail)}, а обрано ${uC(inCur)}.`,
+      how: (avail === 0
         ? `Нові ${t.gen === "відпустки" ? "дні відпустки" : "дні лікарняних"} нарахуються ${humanY(D.year.end)}. Можна обрати дати, починаючи з цього дня.${t.gen === "відпустки" && !D.byLead ? " Якщо відпочинок потрібен раніше, відпустку за власний рахунок можна оформити індивідуально — зверніться до свого тімліда." : ""}`
-        : `Скоротіть період на ${daysW(inCur - avail)}.` };
+        : `Скоротіть період на ${uC(inCur - avail)}.`) + sickTip };
   }
   if (inNext > 0 && leftNext < 0) {
     return { ...base, ok: false, level: "err", inCur, inNext,
-      title: `Не вистачає днів ${t.gen} у наступному році: доступно ${daysW(Math.max(0, bal.next))}, обрано ${daysW(inNext)}.`,
-      how: `Скоротіть період на ${daysW(inNext - Math.max(0, bal.next))}.` };
+      title: `Не вистачає днів ${t.gen} у наступному році: доступно ${uN(Math.max(0, bal.next))}, обрано ${uN(inNext)}.`,
+      how: `Скоротіть період на ${uN(inNext - Math.max(0, bal.next))}.` + sickTip };
   }
   return { ...base, ok: true, inCur, inNext, leftCur, leftNext };
 }
@@ -409,9 +415,12 @@ function render() {
     // узгодження: «залишився 21 день», «залишилося 3 дні / 25 днів / 1,5 дня»
     const leftVerb = n => n % 1 === 0 && n % 10 === 1 && n % 100 !== 11 ? "Залишився" : "Залишилося";
     const left = b > 0 ? `${leftVerb(b)} <b>${unitDays(b)}</b> · діють до ${yearEndHuman}` : `<b>Днів не залишилось</b> · нові будуть ${humanY(D.year.end)}`;
+    // нова система: скільки вже нараховано — і що чекати не потрібно (щоб «нараховано 0» не лякало)
+    const acc = k === "vacation" && D.newSystem && D.accrued != null && b > 0
+      ? `<br>Нараховано на сьогодні: ${fmtNum(D.accrued)} (+${D.perMonth || fmtNum(1.75 * (D.hours || 8) / 8)} щомісяця), але брати можна весь залишок уже зараз` : "";
     return `<button class="type ${S.type === k ? "sel" : ""}" data-type="${k}">
       <span class="ico">${TYPES[k].ico}</span>
-      <span><div class="t">${TYPES[k].title}</div><div class="s">${left}</div></span></button>`;
+      <span><div class="t">${TYPES[k].title}</div><div class="s">${left}${acc}</div></span></button>`;
   };
 
   // інструкція над календарем
@@ -451,13 +460,18 @@ function render() {
           const h = D.hours || 8, isOld = D.newSystem === false && D.newFrom, ln = limitsNext();
           const fullV = Math.round(30 * h / 8), fullS = Math.round(7 * h / 8);
           const newV = Math.round(21 * h / 8), newS = Math.round(4 * h / 8);
-          const per = fmtNum(1.75 * h / 8);
+          const per = D.perMonth || fmtNum(1.75 * h / 8);
           const li = t => `<li>${t}</li>`;
-          const newLines = sw => li(`Відпустка: <b>${per} робочого дня</b> за кожен відпрацьований місяць, тобто <b>${workW(newV)}</b> на рік. Субота й неділя не рахуються.`)
+          const newLines = compact => compact
+            ? li(`<b>${workW(newV)}</b> відпустки на рік (${per} за кожен відпрацьований місяць) і <b>${workW(newS)}</b> лікарняних. Субота й неділя не рахуються. Відпустку можна брати наперед, у межах річного ліміту.`)
+            : li(`Відпустка: <b>${per} робочого дня</b> за кожен відпрацьований місяць, тобто <b>${workW(newV)}</b> на рік. Субота й неділя не рахуються.`)
             + li(`Лікарняні: <b>${workW(newS)}</b> на рік.`)
             + li(`Відпустку можна брати наперед, ще до того, як дні нарахуються, — у межах річного ліміту. Якщо співпраця завершиться, дні, використані понад нараховане, враховуються в остаточному розрахунку.`);
           const notes = [];
           if (h < 8) notes.push(`Ви працюєте ${h} год на день, тому ліміти пропорційні: відпустка ${isOld ? 30 : 21} × ${h}/8 ≈ ${isOld ? fullV : newV}, лікарняні ${isOld ? 7 : 4} × ${h}/8 ≈ ${isOld ? fullS : newS}.`);
+          // перший рік нової системи менший за 21: дні, використані понад ліміт у старій системі (× 0,7) — рішення 2026-12-18
+          if (!isOld && D.limits && h === 8 && D.limits.vacation < newV) notes.push(`Цього робочого року у вас <b>${workW(D.limits.vacation)}</b> відпустки замість ${newV}: минулого робочого року дні відпустки було використано понад ліміт. Їх переведено в робочі дні (× 0,7, з округленням) — це ${workW(newV - D.limits.vacation)}, тож ${newV} − ${newV - D.limits.vacation} = ${D.limits.vacation}.`);
+          const carryNext = isOld && ln.vacation < newV ? `У перший рік нової системи у вас буде <b>${workW(ln.vacation)}</b> відпустки замість ${newV}: цього року використано більше за ліміт. У перерахунку на робочі дні (× 0,7, з округленням) це ${workW(newV - ln.vacation)}, тож ${newV} − ${newV - ln.vacation} = ${ln.vacation}.` : "";
           if (isOld && D.limits) {
             const six = D.year.hired ? (() => { const d = new Date(D.year.hired + "T00:00:00Z"); d.setUTCMonth(d.getUTCMonth() + 6); return d.toISOString().slice(0, 10); })() : null;
             if (six && six > D.today && (D.limits.vacation < fullV || D.limits.sick < fullS)) notes.push(`Перші 6 місяців роботи ліміт пропорційний відпрацьованому часу і щодня трохи зростає: зараз у вас <b>${unitDaysW(D.limits.vacation, "calendar")}</b> відпустки і <b>${unitDaysW(D.limits.sick, "calendar")}</b> лікарняних. Повні ${fullV} і ${fullS} календарних днів — з <b>${humanY(six)}</b>.`);
@@ -465,19 +479,21 @@ function render() {
             else if (D.limits.vacation > fullV) notes.push(`Цього робочого року у вас <b>${unitDaysW(D.limits.vacation, "calendar")}</b> відпустки замість ${fullV} — за індивідуальною домовленістю.`);
           }
           const general = `<p class="rules-h"><b>Загальне:</b></p><ul>
-            ${li("Вихідний (day-off) береться з днів відпустки.")}
+            ${li("Day-off береться з днів відпустки.")}
+            ${li("1 січня — вихідний: з відпустки й лікарняних не списується.")}
             ${li(`Невикористані дні на наступний робочий рік не переносяться. ${D.year.hired ? `Ваш робочий рік рахується від дати прийняття (${dots(D.year.hired)}).` : "Ваш робочий рік збігається з календарним."}`)}
+            ${li("Якщо лікарняні закінчились, можна взяти дні відпустки.")}
             ${li("Якщо днів не лишилось, відпустку за власний рахунок можна оформити індивідуально — зверніться до свого тімліда.")}
             ${li(D.approver
               ? `Ваш запит погоджує <b>${D.approver}</b> — і відпустку, і лікарняний. Відповідь прийде повідомленням у чат з ботом.${D.adminGen && D.admin !== D.approver ? ` Якщо погоджувача немає на місці, зверніться до <b>${D.adminGen}</b>.` : ""}`
-              : "Погоджувати вам не потрібно — запис одразу з'являється в таблиці.")}
+              : "Погоджувати вам не потрібно — відсутність фіксується одразу.")}
           </ul>`;
           return isOld
             ? `<p class="rules-h"><b>Зараз — до ${humanY(yearLast())} включно:</b></p><ul>
             ${li(`Відпустка: <b>${unitDaysW(fullV, "calendar")}</b> на рік, лікарняні: <b>${unitDaysW(fullS, "calendar")}</b>. Субота й неділя рахуються.`)}
-            ${li("Якщо між двома вашими відпустками чи вихідними (day-off) лише субота й неділя, вони теж списуються як відпустка.")}
+            ${li("Субота й неділя між двома вашими відпустками/day-off (наприклад, day-off у п'ятницю і в понеділок) теж рахуються як дні відпустки.")}
             ${notes.map(li).join("")}</ul>
-            <p class="rules-h"><b>📌 З ${humanY(D.newFrom)} — нова система:</b></p><ul>${newLines(true)}</ul>${general}`
+            <p class="rules-h"><b>📌 З ${humanY(D.newFrom)} — нова система:</b></p><ul>${newLines(true)}${carryNext ? li(carryNext) : ""}</ul>${general}`
             : `<ul>${newLines(false)}${notes.map(li).join("")}</ul>${general}`;
         })()}
       </details>
@@ -523,6 +539,7 @@ function renderCalendar(ev) {
     if (day < D.today) cls.push("past");
     if (day > lastAllowed) cls.push("out");
     if (day === D.today) cls.push("today");
+    if (isHoliday(day)) cls.push("hol");
     const b = busyOn(day);
     if (b) cls.push("busy", b.status);
     if (S.start && day >= rs && day <= end) {
@@ -552,15 +569,15 @@ function renderSummary(ev) {
   if (ev.ok) {
     if (ev.inNext && ev.inCur) {
       rows += `<div class="sum-row"><span class="k">Спишеться</span><span class="v">${isCalendarYear()
-        ? `${daysW(ev.inCur)} — з днів ${parse(D.year.start).y} року,<br>${daysW(ev.inNext)} — з днів ${parse(D.year.end).y} року`
-        : `${daysW(ev.inCur)} — з днів до ${dots(yearLast())},<br>${daysW(ev.inNext)} — з нових днів (від ${dots(D.year.end)})`}</span></div>`;
+        ? `${unitDaysW(ev.inCur, unitCur())} — з днів ${parse(D.year.start).y} року,<br>${unitDaysW(ev.inNext, unitNext())} — з днів ${parse(D.year.end).y} року`
+        : `${unitDaysW(ev.inCur, unitCur())} — з днів до ${dots(yearLast())},<br>${unitDaysW(ev.inNext, unitNext())} — з нових днів (від ${dots(D.year.end)})`}</span></div>`;
     }
     rows += `<div class="sum-row"><span class="k">Залишиться ${t.gen}</span><span class="v">${
-      ev.inCur ? daysW(ev.leftCur) + uWord(unitCur()) + (ev.inNext ? (isCalendarYear() ? ` у ${parse(D.year.start).y}` : ` до ${dots(yearLast())}`) : "") : ""}${
-      ev.inCur && ev.inNext ? "<br>" : ""}${ev.inNext ? daysW(ev.leftNext) + uWord(unitNext()) + (isCalendarYear() ? ` у ${parse(D.year.end).y}` : ` у новому році (від ${dots(D.year.end)})`) : ""}</span></div>`;
+      ev.inCur ? unitDaysW(ev.leftCur, unitCur()) + (ev.inNext ? (isCalendarYear() ? ` у ${parse(D.year.start).y}` : ` до ${dots(yearLast())}`) : "") : ""}${
+      ev.inCur && ev.inNext ? "<br>" : ""}${ev.inNext ? unitDaysW(ev.leftNext, unitNext()) + (isCalendarYear() ? ` у ${parse(D.year.end).y}` : ` у новому році (від ${dots(D.year.end)})`) : ""}</span></div>`;
     rows += `<div class="sum-row"><span class="k">Хто погоджує</span><span class="v">${D.byLead ? "ви — записується одразу" : D.approver || "не потрібно, фіксується одразу"}</span></div>`;
   }
-  const bridgeNote = ev.added && ev.added.length ? `<div class="msg warn"><b>Додано ${daysW(ev.added.length)}: ${fmtRange(ev.added[0], ev.added[ev.added.length - 1])}</b><span class="how">Між цією і вашою іншою відпусткою/вихідним лише вихідні дні (субота, неділя). За правилами такі вихідні теж рахуються як відпустка.</span></div>` : "";
+  const bridgeNote = ev.added && ev.added.length ? `<div class="msg warn"><b>Додано ${daysW(ev.added.length)}: ${fmtRange(ev.added[0], ev.added[ev.added.length - 1])}</b><span class="how">Між цією і вашою іншою відпусткою/day-off лише субота й неділя. За правилами вони теж рахуються як дні відпустки.</span></div>` : "";
   const startCal = (from < D.year.end ? unitCur() : unitNext()) === "calendar";
   const mixed = ev.inCur && ev.inNext && unitCur() !== unitNext();
   const weekendNote = !bridgeNote && ev.ok && hasWeekend(from, end)
@@ -572,12 +589,11 @@ function renderSummary(ev) {
   return `<h2>Перевірте</h2><div class="card">${rows}${bridgeNote}${weekendNote}${splitNote}${err}</div>`;
 }
 
-const uWord = u => u === "work" ? " (робочих)" : " (календарних)";
 const unitDaysW = (n, u) => `${fmtNum(n)} ${n % 1 ? (u === "work" ? "робочого дня" : "календарного дня")
   : plural(n, u === "work" ? "робочий день" : "календарний день", u === "work" ? "робочі дні" : "календарні дні", u === "work" ? "робочих днів" : "календарних днів")}`;
 // одиниці списаних днів запиту (якщо частини в різних роках з різними одиницями — без уточнення)
 const evUnit = ev => ev.inCur && ev.inNext && unitCur() !== unitNext() ? null : (ev.inCur ? unitCur() : unitNext());
-const evDaysW = ev => evUnit(ev) ? unitDaysW(ev.total, evUnit(ev)) : daysW(ev.total);
+const evDaysW = ev => evUnit(ev) ? unitDaysW(ev.total, evUnit(ev)) : `${unitDaysW(ev.inCur, unitCur())} + ${unitDaysW(ev.inNext, unitNext())}`;
 function allWork(ev) {   // усі списані дні — робочі (нові правила)
   return (!ev.inCur || unitCur() === "work") && (!ev.inNext || unitNext() === "work") && !!(ev.inCur || ev.inNext);
 }
@@ -676,16 +692,16 @@ function renderDone() {
   const auto = S.result && S.result.mode === "auto";
   if (S.result && S.result.mode === "lead") {
     $app.innerHTML = `<div class="card done"><div class="big">✅</div><h3>Збережено</h3>
-      <p>${esc(D.name)} · ${TYPES[S.type].title}: ${from === end ? humanY(from) : `${dots(from)} – ${dots(end)}`} (${daysW(ev.total || 1)}).</p>
+      <p>${esc(D.name)} · ${TYPES[S.type].title}: ${from === end ? humanY(from) : `${dots(from)} – ${dots(end)}`} (${ev.total ? evDaysW(ev) : daysW(1)}).</p>
       <p style="color:var(--hint)">Таблицю оновлено, співробітник отримав повідомлення в чаті з ботом.</p>
       ${inTg ? `<button class="retry" onclick="Telegram.WebApp.close()">Закрити</button>` : ""}</div>`;
     return hideButton();
   }
   const who = (S.result && S.result.approver) || D.approver;
   $app.innerHTML = `<div class="card done"><div class="big">✅</div>
-    <h3>${auto ? "Записано" : "Запит надіслано"}</h3>
-    <p>${TYPES[S.type].title}: ${from === end ? humanY(from) : `${dots(from)} – ${dots(end)}`} (${daysW(ev.total || 1)}).</p>
-    <p style="color:var(--hint)">${auto ? "Підтвердження вже в чаті з ботом." : `Запит отримав(ла) ${who}. Щойно його погодять або відхилять, вам прийде повідомлення в чаті з ботом. Якщо відхилять — там буде вказана причина.`}</p>
+    <h3>${auto ? "Зафіксовано" : "Запит надіслано"}</h3>
+    <p>${TYPES[S.type].title}: ${from === end ? humanY(from) : `${dots(from)} – ${dots(end)}`} (${ev.total ? evDaysW(ev) : daysW(1)}).</p>
+    <p style="color:var(--hint)">${auto ? "Підтвердження вже в чаті з ботом." : `Запит отримує ${who}. Щойно його погодять або відхилять, вам прийде повідомлення в чаті з ботом.`}</p>
     ${inTg ? `<button class="retry" onclick="Telegram.WebApp.close()">Закрити</button>` : ""}</div>`;
   hideButton();
 }
