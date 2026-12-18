@@ -464,7 +464,6 @@ function render() {
             else if (D.limits.vacation < fullV) notes.push(`Цього робочого року у вас <b>${unitDaysW(D.limits.vacation, "calendar")}</b> відпустки замість ${fullV}: минулого року було використано на ${unitDaysW(Math.round((fullV - D.limits.vacation) * 100) / 100, "calendar")} більше за ліміт, і ці дні враховано зараз.`);
             else if (D.limits.vacation > fullV) notes.push(`Цього робочого року у вас <b>${unitDaysW(D.limits.vacation, "calendar")}</b> відпустки замість ${fullV} — за індивідуальною домовленістю.`);
           }
-          if (!isOld && D.limits && D.limits.vacation < newV) notes.push(`Цього робочого року у вас <b>${workW(D.limits.vacation)}</b> відпустки замість ${newV}: минулого робочого року було використано більше за ліміт, і ці дні враховано зараз — у перерахунку на робочі дні це ${fmtNum(newV - D.limits.vacation)}. З наступного робочого року — знову ${newV}.`);
           const carry = isOld && ln.vacation < newV ? li(`У перший рік нової системи у вас буде <b>${workW(ln.vacation)}</b> відпустки замість ${newV}: цього року використано більше за ліміт, у перерахунку на робочі дні (5 робочих із 7 днів тижня) — ${newV - ln.vacation}.`) : "";
           const general = `<p class="rules-h"><b>Загальне:</b></p><ul>
             ${li("Вихідний (day-off) береться з днів відпустки.")}
