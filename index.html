@@ -381,12 +381,15 @@ function evaluate() {
         : `Не вистачає днів ${t.gen}: доступно ${uC(avail)}, а обрано ${uC(inCur)}.`,
       how: (avail === 0
         ? `Нові ${t.gen === "відпустки" ? "дні відпустки" : "дні лікарняних"} нарахуються ${humanY(D.year.end)}. Можна обрати дати, починаючи з цього дня.${t.gen === "відпустки" && !D.byLead ? " Якщо відпочинок потрібен раніше, відпустку за власний рахунок можна оформити індивідуально: зверніться до свого тімліда." : ""}`
-        : `Скоротіть період на ${uC(inCur - avail)}.`) + sickTip };
+        : inNext > 0   // період через межу року: бракує саме в поточному році
+          ? `До ${dots(addDays(D.year.end, -1))} можна взяти ще ${uC(avail)}, тож почніть пізніше – на ${uC(inCur - avail)}. Дні з ${dots(D.year.end)} списуються вже з нового року.`
+          : `Скоротіть період на ${uC(inCur - avail)}.`) + sickTip };
   }
   if (inNext > 0 && leftNext < 0) {
     return { ...base, ok: false, level: "err", inCur, inNext,
       title: `Не вистачає днів ${t.gen} у наступному році: доступно ${uN(Math.max(0, bal.next))}, обрано ${uN(inNext)}.`,
-      how: `Скоротіть період на ${uN(inNext - Math.max(0, bal.next))}.` + sickTip };
+      how: (inCur > 0 ? `Закінчіть відсутність раніше – частина з ${dots(D.year.end)} має бути коротшою на ${uN(inNext - Math.max(0, bal.next))}.`
+        : `Скоротіть період на ${uN(inNext - Math.max(0, bal.next))}.`) + sickTip };
   }
   return { ...base, ok: true, inCur, inNext, leftCur, leftNext };
 }
@@ -414,7 +417,7 @@ function render() {
     const unitDays = n => unitDaysW(n, u);
     // узгодження: «залишився 21 день», «залишилося 3 дні / 25 днів / 1,5 дня»
     const leftVerb = n => n % 1 === 0 && n % 10 === 1 && n % 100 !== 11 ? "Залишився" : "Залишилося";
-    const left = b > 0 ? `${leftVerb(b)} <b>${unitDays(b)}</b>, діють до ${yearEndHuman}` : `<b>Днів не залишилось</b>, нові будуть ${humanY(D.year.end)}`;
+    const left = b > 0 ? `${leftVerb(b)} <b>${unitDays(b)}</b>, ${leftVerb(b) === "Залишився" ? "діє" : "діють"} до ${yearEndHuman}` : `<b>Днів не залишилось</b>, нові будуть ${humanY(D.year.end)}`;
     // нова система: скільки вже нараховано – і що чекати не потрібно (щоб «нараховано 0» не лякало)
     const acc = k === "vacation" && D.newSystem && D.accrued != null && b > 0
       ? `<br>Нараховано на сьогодні: ${fmtNum(D.accrued)} (+${D.perMonth || fmtNum(1.75 * (D.hours || 8) / 8)} щомісяця), але брати можна весь залишок уже зараз` : "";
@@ -464,7 +467,7 @@ function render() {
           const li = t => `<li>${t}</li>`;
           const newLines = () => li(`Відпустка: <b>${per} робочого дня</b> за кожен відпрацьований місяць, тобто <b>${workW(newV)}</b> на рік.`)
             + li(`Лікарняні: <b>${workW(newS)}</b> на рік.`)
-            + li(`Відпустку можна брати наперед, ще до того, як дні нарахуються, але в межах річного ліміту. Якщо співпраця завершиться, дні, використані понад нараховане на той момент, вираховуються з остаточного розрахунку.`);
+            + li(`Відпустку можна брати наперед, ще до того, як дні нарахуються, але в межах річного ліміту. Якщо співпраця завершиться, дні, використані понад нараховане на той момент, враховуються в остаточному розрахунку.`);
           const notes = [];
           if (h < 8) notes.push(`Ви працюєте ${h} год на день, тому ліміти пропорційні: відпустка ${isOld ? 30 : 21} × ${h}/8 ≈ ${isOld ? fullV : newV}, лікарняні ${isOld ? 7 : 4} × ${h}/8 ≈ ${isOld ? fullS : newS}.`);
           // перший рік нової системи менший за 21: дні, використані понад ліміт у старій системі (× 0,7) – рішення 2026-12-18
@@ -489,7 +492,7 @@ function render() {
           </ul>`;
           return isOld
             ? `<p class="rules-h"><b>Зараз – до ${humanY(yearLast())} включно:</b></p><ul>
-            ${li(`Відпустка: <b>${unitDaysW(fullV, "calendar")}</b> на рік, лікарняні: <b>${unitDaysW(fullS, "calendar")}</b>. Субота й неділя рахуються, зокрема й ті, що припадають між двома вашими відпустками чи day-off.`)}
+            ${li(`Відпустка: <b>${unitDaysW(fullV, "calendar")}</b> на рік, лікарняні: <b>${unitDaysW(fullS, "calendar")}</b>. Субота й неділя рахуються. Якщо між двома вашими відпустками чи day-off лише вихідні (наприклад, day-off у п'ятницю і в понеділок), ці субота й неділя теж списуються.`)}
             ${notes.map(li).join("")}</ul>
             <p class="rules-h"><b>📌 З ${humanY(D.newFrom)} – нова система:</b></p><ul>${newLines(true)}${carryNext ? li(carryNext) : ""}</ul>${general}`
             : `<ul>${newLines(false)}${notes.map(li).join("")}</ul>${general}`;
