@@ -414,7 +414,7 @@ function render() {
     const unitDays = n => unitDaysW(n, u);
     // узгодження: «залишився 21 день», «залишилося 3 дні / 25 днів / 1,5 дня»
     const leftVerb = n => n % 1 === 0 && n % 10 === 1 && n % 100 !== 11 ? "Залишився" : "Залишилося";
-    const left = b > 0 ? `${leftVerb(b)} <b>${unitDays(b)}</b> · діють до ${yearEndHuman}` : `<b>Днів не залишилось</b> · нові будуть ${humanY(D.year.end)}`;
+    const left = b > 0 ? `${leftVerb(b)} <b>${unitDays(b)}</b>, діють до ${yearEndHuman}` : `<b>Днів не залишилось</b>, нові будуть ${humanY(D.year.end)}`;
     // нова система: скільки вже нараховано – і що чекати не потрібно (щоб «нараховано 0» не лякало)
     const acc = k === "vacation" && D.newSystem && D.accrued != null && b > 0
       ? `<br>Нараховано на сьогодні: ${fmtNum(D.accrued)} (+${D.perMonth || fmtNum(1.75 * (D.hours || 8) / 8)} щомісяця), але брати можна весь залишок уже зараз` : "";
@@ -692,7 +692,7 @@ function renderDone() {
   const auto = S.result && S.result.mode === "auto";
   if (S.result && S.result.mode === "lead") {
     $app.innerHTML = `<div class="card done"><div class="big">✅</div><h3>Збережено</h3>
-      <p>${esc(D.name)} · ${TYPES[S.type].title}: ${from === end ? humanY(from) : `${dots(from)} – ${dots(end)}`} (${ev.total ? evDaysW(ev) : daysW(1)}).</p>
+      <p>${esc(D.name)}, ${TYPES[S.type].title.toLowerCase()}: ${from === end ? humanY(from) : `${dots(from)} – ${dots(end)}`} (${ev.total ? evDaysW(ev) : daysW(1)}).</p>
       <p style="color:var(--hint)">Таблицю оновлено, співробітник отримав повідомлення в чаті з ботом.</p>
       ${inTg ? `<button class="retry" onclick="Telegram.WebApp.close()">Закрити</button>` : ""}</div>`;
     return hideButton();
