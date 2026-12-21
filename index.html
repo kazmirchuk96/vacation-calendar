@@ -199,6 +199,11 @@ async function api(method, payload) {
   const r = await fetch(url, opts);
   return r.json();
 }
+// запит уже записано – просимо бота розіслати повідомлення; якщо не дійде, бот зробить це сам протягом хвилини-двох
+function afterSubmit(res, ms) {
+  fetch(API, { method: "POST", keepalive: true,
+    body: JSON.stringify({ action: "after", initData: tg.initData, id: res.id, ms, srv: res.srv }) }).catch(() => {});
+}
 // пояснення, які людина побачила в календарі, – у «Журнал» бота (щоб бачити, де застрягають); кожне – раз
 const LOGGED = new Set();
 function clientLog(text) {
@@ -667,11 +672,13 @@ function onMain() {
   if (S.sending) return;
   const ev = evaluate();
   const body = { action: "submit", initData: inTg ? tg.initData : "", type: S.type, from: S.start, to: S.end || S.start,
-                 comment: S.comment.trim(), editId: EDIT_ID || "" };
+                 comment: S.comment.trim(), editId: EDIT_ID || "", fast: 1 };
   if (IS_DEMO) { S.result = { ok: true, mode: D.byLead ? "lead" : D.approver ? "sent" : "auto", approver: D.approver }; S.final = ev; S.sent = true; render(); return; }
   S.sending = true; S.serverErr = null; setSending(true);
+  const t0 = Date.now();
   api("POST", body).then(res => {
     S.sending = false;
+    if (res.ok && res.id) afterSubmit(res, Date.now() - t0);
     if (res.ok) {                                   // успіх: кнопку ховаємо, без повернення тексту
       if (inTg) tg.MainButton.hideProgress();
       S.result = res; S.final = ev; S.sent = true; render();
