@@ -314,8 +314,8 @@ function busyLabel(b) {
 
 /* ---------- одиниці: календарні (старі правила) або робочі дні (з 2027), як vtCountDays_ у боті ---------- */
 const isWeekend = d => { const w = new Date(toUTC(d)).getUTCDay(); return w === 0 || w === 6; };
-// свята, що не списуються в жодній системі (як VT_HOLIDAYS у боті): 1 січня
-const isHoliday = d => ((D && D.holidays) || ["01-01"]).includes(d.slice(5));
+// свята, що не списуються в жодній системі (як VT_HOLIDAYS у боті): 1 січня і 25 грудня
+const isHoliday = d => ((D && D.holidays) || ["01-01", "12-25"]).includes(d.slice(5));
 const isOff = d => isWeekend(d) || isHoliday(d);
 const workW = n => `${n} ${plural(n, "робочий день", "робочі дні", "робочих днів")}`;
 // одиниці – для обраного типу: відпустка (нова система – пн–пт) і лікарняні (як було) рахуються окремо
@@ -374,7 +374,7 @@ function evaluate() {
   const base = { total, from, to: end, added: br.added };
   if (total === 0) {
     return { ...base, total: diffDays(from, end) + 1, ok: false, level: "warn",
-      title: "Обрано лише вихідні дні (субота, неділя, 1 січня) – вони не списуються.", how: "На вихідні запит подавати не потрібно. Оберіть будні дні." };
+      title: "Обрано лише вихідні дні (субота, неділя, 25 грудня, 1 січня) – вони не списуються.", how: "На вихідні запит подавати не потрібно. Оберіть будні дні." };
   }
   const leftCur = bal.current - inCur;
   const leftNext = bal.next - inNext;
